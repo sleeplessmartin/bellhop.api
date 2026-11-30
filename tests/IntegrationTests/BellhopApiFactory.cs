@@ -26,6 +26,9 @@ public sealed class BellhopApiFactory : WebApplicationFactory<Program>
 
     public string DataFilePath => Path.Combine(_tempDirectory, "items.json");
 
+    /// <summary>Extra configuration applied on top of the defaults. Set before the first request.</summary>
+    public Dictionary<string, string?> Settings { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         // "Testing" => no user-secrets and no appsettings.Development.json are loaded.
@@ -33,13 +36,14 @@ public sealed class BellhopApiFactory : WebApplicationFactory<Program>
 
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
+            // Defaults; entries in Settings override them.
             ["Authentication:JwtBearer:Authority"] = TestTokens.Issuer,
             ["Authentication:JwtBearer:Audience"] = TestTokens.Audience,
             ["Authentication:JwtBearer:RequireHttpsMetadata"] = "true",
             ["ApiKey:Key"] = ApiKey,
             ["Storage:Provider"] = "JsonFile",
             ["Storage:JsonFile:FilePath"] = DataFilePath,
-        }));
+        }).AddInMemoryCollection(Settings));
 
         builder.ConfigureTestServices(services =>
             services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>

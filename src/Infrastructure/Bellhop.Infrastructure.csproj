@@ -10,6 +10,12 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Applied in file-name order by PostgresSchemaMigrator. Never edit a migration once applied; add a new one. -->
+    <EmbeddedResource Include="Persistence\Postgres\Migrations\*.sql" />
   </ItemGroup>
 
 </Project>

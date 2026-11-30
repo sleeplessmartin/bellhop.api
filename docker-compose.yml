@@ -1,5 +1,8 @@
-# Local authorization server only. The API runs on the host with `dotnet run`,
+# Local development services. The API runs on the host with `dotnet run`,
 # so both sides see the issuer as http://localhost:8080/realms/bellhop.
+#
+#   docker compose up -d                      # Keycloak only
+#   docker compose --profile postgres up -d   # Keycloak + Postgres (if you don't have a local Postgres)
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
@@ -13,3 +16,25 @@ services:
       - "8080:8080"
     volumes:
       - ./keycloak/bellhop-realm.json:/opt/keycloak/data/import/bellhop-realm.json:ro
+
+  postgres:
+    image: postgres:17-alpine
+    profiles: ["postgres"]
+    environment:
+      # Local-only credentials.
+      POSTGRES_DB: bellhop
+      POSTGRES_USER: bellhop
+      POSTGRES_PASSWORD: local-dev-only-postgres-password
+    ports:
+      # 5433 so it never clashes with a Postgres already installed on 5432 (e.g. Postgres.app).
+      - "5433:5432"
+    volumes:
+      - bellhop-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bellhop -d bellhop"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  bellhop-postgres:

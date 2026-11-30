@@ -6,9 +6,12 @@ covered in README.md; this file holds the rules and pitfalls that aren't obvious
 ## Commands
 
 - Build: `dotnet build` (warnings are errors)
-- Test: `dotnet test` (no Keycloak or Docker needed)
+- Test: `dotnet test`. Docker must be running: the Postgres tests use Testcontainers (`postgres:17-alpine`).
+  No Keycloak needed.
 - Run: `docker compose up -d` then `dotnet run --project src/Api` (http://localhost:5080). Requires the
   `ApiKey:Key` user-secret, or the API refuses to start.
+- Local Postgres: Postgres.app on 5432 (`psql` at `/Applications/Postgres.app/Contents/Versions/latest/bin/psql`),
+  or `docker compose --profile postgres up -d` on 5433. Seed: `db/seed/dev-items.sql`.
 
 ## Architecture rules
 
@@ -16,8 +19,13 @@ covered in README.md; this file holds the rules and pitfalls that aren't obvious
 - Application has zero package dependencies. Keep it that way.
 - No MediatR, AutoMapper, CQRS or generic repository. Use cases are plain classes (`CreateItemUseCase`).
 - Validation lives in Application (`CreateItemValidator`), not in the Api. Error keys are camelCase JSON names.
-- Storage is chosen by `Storage:Provider` in `src/Infrastructure/DependencyInjection.cs`. A new
-  provider must not require changes to Api endpoints or Application.
+- Storage is chosen by `Storage:Provider` (`JsonFile` default, `Postgres`). Postgres is opt-in in Development
+  via user-secrets. Don't change the default in `appsettings*.json`. A new provider must not require changes
+  to Api endpoints or Application.
+- Postgres access is plain Npgsql with parameterized SQL. No EF Core/Dapper. `NpgsqlDataSource` and the
+  repository are singletons.
+- Schema changes = a new `src/Infrastructure/Persistence/Postgres/Migrations/NNNN_name.sql` (embedded resource).
+  Never edit an applied migration. Seed data stays in `db/seed/`, never in migrations.
 - Package versions are managed centrally in `Directory.Packages.props`. Don't put versions in `.csproj` files.
 
 ## Pitfalls
@@ -34,8 +42,11 @@ covered in README.md; this file holds the rules and pitfalls that aren't obvious
 - Integration tests use the `Testing` environment (no user-secrets, no appsettings.Development.json)
   and replace OIDC discovery with a static `OpenIdConnectConfiguration` holding a test RSA key. Keep
   JWT validation real; don't stub the auth handler.
-- Options read config lazily (`Bind(section)`). Don't read config values eagerly in `Program.cs`, or
-  test overrides stop applying.
+- Read config lazily (options / resolve-time factories). Don't read config values while registering services:
+  `WebApplicationFactory` overrides aren't visible yet. This once made the Postgres endpoint test silently
+  write to the JSON file. The storage provider is therefore resolved in the `IItemRepository` factory.
+- Shell snippets in docs must work in zsh (the macOS default): zsh doesn't word-split unquoted expansions,
+  so build optional curl args with an array (see `get_token` in README).
 
 ## Security
 
@@ -45,5 +56,5 @@ covered in README.md; this file holds the rules and pitfalls that aren't obvious
 
 ## Deployment constraint
 
-The JSON store is safe only within one process. Stay at `fly scale count 1` with the `/data`
-volume until a Postgres provider replaces it.
+Fly still deploys with the JSON provider, which is safe only within one process. Stay at
+`fly scale count 1` with the `/data` volume until production moves to Postgres (README: "Moving Fly.io to Postgres").
