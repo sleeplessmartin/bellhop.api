@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Api/Bellhop.Api.csproj" />
+    <Project Path="src/Application/Bellhop.Application.csproj" />
+    <Project Path="src/Infrastructure/Bellhop.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/IntegrationTests/Bellhop.IntegrationTests.csproj" />
+    <Project Path="tests/UnitTests/Bellhop.UnitTests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,66 @@
+### Bellhop API — local requests
+# Works with the VS Code REST Client extension, JetBrains Rider and Visual Studio.
+# Prerequisites: `docker compose up -d` and `dotnet run --project src/Api`.
+# Set BELLHOP_API_KEY in your shell (same value as your user-secret), then start your editor from that shell.
+# Client secrets below are the LOCAL-ONLY values from keycloak/bellhop-realm.json.
+
+@keycloak = http://localhost:8080
+@api = http://localhost:5080
+@apiKey = {{$processEnv BELLHOP_API_KEY}}
+
+### 1. Token WITH items.write (client credentials)
+# @name writer
+POST {{keycloak}}/realms/bellhop/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=bellhop-writer&client_secret=local-dev-only-writer-secret&scope=items.write
+
+### 2. Create an item -> 201
+POST {{api}}/api/v1/items
+Authorization: Bearer {{writer.response.body.$.access_token}}
+X-Api-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "name": "Luggage cart",
+  "description": "Brass, four wheels"
+}
+
+### 3. Validation failure -> 400
+POST {{api}}/api/v1/items
+Authorization: Bearer {{writer.response.body.$.access_token}}
+X-Api-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "description": "missing name"
+}
+
+### 4. Missing API key -> 401
+POST {{api}}/api/v1/items
+Authorization: Bearer {{writer.response.body.$.access_token}}
+Content-Type: application/json
+
+{ "name": "no key" }
+
+### 5. Missing token -> 401
+POST {{api}}/api/v1/items
+X-Api-Key: {{apiKey}}
+Content-Type: application/json
+
+{ "name": "no token" }
+
+### 6. Token WITHOUT items.write
+# @name reader
+POST {{keycloak}}/realms/bellhop/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=bellhop-reader&client_secret=local-dev-only-reader-secret
+
+### 7. Valid token, missing scope -> 403
+POST {{api}}/api/v1/items
+Authorization: Bearer {{reader.response.body.$.access_token}}
+X-Api-Key: {{apiKey}}
+Content-Type: application/json
+
+{ "name": "forbidden" }

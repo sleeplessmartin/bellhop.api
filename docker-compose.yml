@@ -1,0 +1,15 @@
+# Local authorization server only. The API runs on the host with `dotnet run`,
+# so both sides see the issuer as http://localhost:8080/realms/bellhop.
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      # Local-only bootstrap admin for http://localhost:8080/admin — NOT for any shared environment.
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./keycloak/bellhop-realm.json:/opt/keycloak/data/import/bellhop-realm.json:ro

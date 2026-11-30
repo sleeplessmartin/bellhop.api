@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>Bellhop.Api</RootNamespace>
+    <UserSecretsId>bellhop-api-local-dev</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Application\Bellhop.Application.csproj" />
+    <!-- Referenced for DI registration (AddPersistence) only. -->
+    <ProjectReference Include="..\Infrastructure\Bellhop.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Bellhop.UnitTests" />
+    <InternalsVisibleTo Include="Bellhop.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

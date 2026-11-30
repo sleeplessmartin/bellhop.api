@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+**/data/
+.git/
+.idea/
+.vs/
+.vscode/
+tests/
+keycloak/
+http/
+*.md
+.env
