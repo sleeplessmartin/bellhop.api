@@ -1,7 +1,7 @@
 # CLAUDE.md
 
-ASP.NET Core resource-server API on .NET 11. Setup, running, deployment and the Postgres swap are
-covered in README.md; this file holds the rules and pitfalls that aren't obvious from the code.
+ASP.NET Core resource-server API on .NET 11, storing data in PostgreSQL. Setup, running and deployment
+are covered in README.md; this file holds the rules and pitfalls that aren't obvious from the code.
 
 ## Commands
 
@@ -9,22 +9,28 @@ covered in README.md; this file holds the rules and pitfalls that aren't obvious
   Keep `scripts/dev.sh` compatible with bash 3.2 (macOS default): no associative arrays or `${var,,}`.
   Background processes must `exec` with all stdio redirected so `$!` is the real PID and no pipe stays open.
 - Build: `dotnet build` (warnings are errors)
-- Test: `dotnet test`. Docker must be running: the Postgres tests use Testcontainers (`postgres:17-alpine`).
-  No Keycloak needed.
+- Test: `dotnet test`. Docker must be running: all integration tests use one Testcontainers Postgres
+  (`postgres:17-alpine`, an xunit assembly fixture); each test class creates its own database via
+  `PostgresFixture.CreateDatabaseAsync`. No Keycloak needed.
 - Run: `docker compose up -d` then `dotnet run --project src/Api` (http://localhost:5080). Requires the
-  `ApiKey:Key` user-secret, or the API refuses to start.
-- Local Postgres: Postgres.app on 5432 (`psql` at `/Applications/Postgres.app/Contents/Versions/latest/bin/psql`),
-  or `docker compose --profile postgres up -d` on 5433. Seed: `db/seed/dev-items.sql`.
+  `ApiKey:Key` and `ConnectionStrings:Bellhop` user-secrets, or the API refuses to start.
+- Postgres is required to run, locally too: Postgres.app on 5432
+  (`psql` at `/Applications/Postgres.app/Contents/Versions/latest/bin/psql`), or
+  `docker compose --profile postgres up -d` on 5433. Seed: `db/seed/dev-items.sql`.
+- Migrations in production: `dotnet Bellhop.Api.dll migrate` (Fly `release_command`). It uses
+  `ConnectionStrings:BellhopMigrator` when set, else `ConnectionStrings:Bellhop`.
 
 ## Architecture rules
 
-- Dependencies: `Api → Application ← Infrastructure`; `Api → Infrastructure` only for `AddPersistence()`.
+- Dependencies: `Api → Application ← Infrastructure`; `Api → Infrastructure` only for `AddPersistence()`
+  and `MigrateDatabaseAsync()`.
 - Application has zero package dependencies. Keep it that way.
 - No MediatR, AutoMapper, CQRS or generic repository. Use cases are plain classes (`CreateItemUseCase`).
 - Validation lives in Application (`CreateItemValidator`), not in the Api. Error keys are camelCase JSON names.
-- Storage is chosen by `Storage:Provider` (`JsonFile` default, `Postgres`). Postgres is opt-in in Development
-  via user-secrets. Don't change the default in `appsettings*.json`. A new provider must not require changes
-  to Api endpoints or Application.
+- PostgreSQL is the only storage. Keep `IItemRepository` in Application so a different provider would
+  need no changes to Api endpoints or Application.
+- Postgres settings live under `Database:*`; connection strings under `ConnectionStrings:*`. Startup
+  migrations (`Database:ApplyMigrationsOnStartup`) are on only in Development.
 - Postgres access is plain Npgsql with parameterized SQL. No EF Core/Dapper. `NpgsqlDataSource` and the
   repository are singletons.
 - Schema changes = a new `src/Infrastructure/Persistence/Postgres/Migrations/NNNN_name.sql` (embedded resource).
@@ -46,8 +52,9 @@ covered in README.md; this file holds the rules and pitfalls that aren't obvious
   and replace OIDC discovery with a static `OpenIdConnectConfiguration` holding a test RSA key. Keep
   JWT validation real; don't stub the auth handler.
 - Read config lazily (options / resolve-time factories). Don't read config values while registering services:
-  `WebApplicationFactory` overrides aren't visible yet. This once made the Postgres endpoint test silently
-  write to the JSON file. The storage provider is therefore resolved in the `IItemRepository` factory.
+  `WebApplicationFactory` overrides aren't visible yet, so the app would silently use the wrong settings
+  (e.g. the wrong database) in tests. That's why connection strings are resolved inside the
+  `DatabaseOptions` configure callback, not in `AddPersistence` itself.
 - Shell snippets in docs must work in zsh (the macOS default): zsh doesn't word-split unquoted expansions,
   so build optional curl args with an array (see `get_token` in README).
 
@@ -56,8 +63,5 @@ covered in README.md; this file holds the rules and pitfalls that aren't obvious
 - Never commit or log real API keys. Use user-secrets locally and `fly secrets` in production.
 - Secrets in `keycloak/bellhop-realm.json` and `http/items.http` are local-dev-only by design.
 - API keys are compared via SHA-256 + `CryptographicOperations.FixedTimeEquals`. Keep comparisons constant-time.
-
-## Deployment constraint
-
-Fly still deploys with the JSON provider, which is safe only within one process. Stay at
-`fly scale count 1` with the `/data` volume until production moves to Postgres (README: "Moving Fly.io to Postgres").
+- Production Postgres: separate migrator and runtime roles, and `SSL Mode=VerifyFull`. Never give the
+  runtime role ownership of the schema.

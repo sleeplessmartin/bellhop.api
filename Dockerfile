@@ -18,14 +18,13 @@ RUN dotnet publish src/Api/Bellhop.Api.csproj -c Release -o /app --no-restore
 FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 WORKDIR /app
 
-ENV ASPNETCORE_HTTP_PORTS=8080 \
-    Storage__JsonFile__FilePath=/data/items.json \
-    DATA_DIR=/data
+ENV ASPNETCORE_HTTP_PORTS=8080
 
 COPY --from=build /app .
-COPY deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh
 
+# Run as the image's built-in non-root user. Nothing is written to disk; data lives in Postgres.
+USER $APP_UID
 EXPOSE 8080
-# Starts as root only to fix volume ownership, then drops to the non-root "app" user.
-ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+
+# CMD (not ENTRYPOINT) so Fly's release_command can run `dotnet /app/Bellhop.Api.dll migrate`.
+CMD ["dotnet", "/app/Bellhop.Api.dll"]

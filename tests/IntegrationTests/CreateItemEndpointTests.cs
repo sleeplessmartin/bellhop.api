@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using Npgsql;
 
 namespace Bellhop.IntegrationTests;
 
@@ -29,8 +30,28 @@ public sealed class CreateItemEndpointTests(BellhopApiFactory factory) : IClassF
         Assert.Equal(TimeSpan.Zero, createdAt.Offset);
         Assert.InRange(createdAt, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1));
 
-        var stored = await File.ReadAllTextAsync(factory.DataFilePath, Ct);
-        Assert.Contains(id.ToString(), stored, StringComparison.OrdinalIgnoreCase);
+        // Persisted in this factory's Postgres database (migrated on startup).
+        await using var dataSource = NpgsqlDataSource.Create(factory.ConnectionString);
+        await using var command = dataSource.CreateCommand("SELECT name, description FROM items WHERE id = $1");
+        command.Parameters.Add(new NpgsqlParameter<Guid> { TypedValue = id });
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        Assert.True(await reader.ReadAsync(Ct), "The created item was not stored.");
+        Assert.Equal("Luggage cart", reader.GetString(0));
+        Assert.Equal("Brass, four wheels", reader.GetString(1));
+    }
+
+    [Fact]
+    public async Task Rejected_requests_store_nothing()
+    {
+        await using var dataSource = NpgsqlDataSource.Create(factory.ConnectionString);
+        await using var countCommand = dataSource.CreateCommand("SELECT count(*) FROM items WHERE name = 'must-not-be-stored'");
+        var body = new { name = "must-not-be-stored" };
+
+        using (await SendAsync(body, token: null)) { }
+        using (await SendAsync(body, apiKey: null)) { }
+        using (await SendAsync(body, token: TestTokens.Create(scope: null))) { }
+
+        Assert.Equal(0L, await countCommand.ExecuteScalarAsync(Ct));
     }
 
     [Fact]

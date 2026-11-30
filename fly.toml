@@ -1,6 +1,6 @@
 # Fly.io configuration. Replace `app` with your app name (see README → Deploy to Fly.io).
 app = "bellhop-api"
-primary_region = "iad"
+primary_region = "sin"
 
 [build]
   dockerfile = "Dockerfile"
@@ -9,17 +9,16 @@ primary_region = "iad"
   ASPNETCORE_ENVIRONMENT = "Production"
   # Trust X-Forwarded-For / X-Forwarded-Proto from Fly's proxy.
   ASPNETCORE_FORWARDEDHEADERS_ENABLED = "true"
-  Storage__Provider = "JsonFile"
-  Storage__JsonFile__FilePath = "/data/items.json"
   # Secrets (set with `fly secrets set`, never here):
   #   ApiKey__Key
   #   Authentication__JwtBearer__Authority
   #   Authentication__JwtBearer__Audience
+  #   ConnectionStrings__Bellhop          runtime role (INSERT/SELECT on items only)
+  #   ConnectionStrings__BellhopMigrator  schema-owning role, used only by release_command
 
-# The JSON store must live on a volume; the machine's root filesystem is wiped on every deploy.
-[[mounts]]
-  source = "bellhop_data"
-  destination = "/data"
+# Applies database migrations in a temporary machine before each deploy; a failure aborts the deploy.
+[deploy]
+  release_command = "dotnet /app/Bellhop.Api.dll migrate"
 
 [http_service]
   internal_port = 8080

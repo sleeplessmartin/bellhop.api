@@ -12,10 +12,6 @@ TestResults/
 *.user
 *.DotSettings.user
 
-# Local data written by the JSON store
-src/Api/data/
-data/
-
 # Local secrets — never commit
 .env
 *.env.local

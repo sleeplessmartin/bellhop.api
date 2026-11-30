@@ -5,7 +5,6 @@ using Npgsql;
 
 namespace Bellhop.IntegrationTests;
 
-[Collection(PostgresCollection.Name)]
 public sealed class PostgresItemRepositoryTests(PostgresFixture postgres) : IAsyncLifetime
 {
     private NpgsqlDataSource _dataSource = null!;
@@ -14,7 +13,7 @@ public sealed class PostgresItemRepositoryTests(PostgresFixture postgres) : IAsy
 
     public async ValueTask InitializeAsync()
     {
-        _dataSource = NpgsqlDataSource.Create(postgres.ConnectionString);
+        _dataSource = NpgsqlDataSource.Create(await postgres.CreateDatabaseAsync(Ct));
         await new PostgresSchemaMigrator(_dataSource, NullLogger<PostgresSchemaMigrator>.Instance).MigrateAsync(Ct);
     }
 

@@ -73,29 +73,28 @@ start_keycloak() {
   ok "Keycloak ready at $KEYCLOAK_URL (admin / admin)"
 }
 
-# Sets STORAGE, and for Postgres: PG_HOST PG_PORT PG_DB PG_USER PG_PASSWORD
-detect_storage() {
-  STORAGE="$(secret_get 'Storage:Provider')"; STORAGE="${STORAGE:-JsonFile}"
-  if [ "$STORAGE" = "Postgres" ]; then
-    local cs; cs="$(secret_get 'ConnectionStrings:Bellhop')"
-    [ -n "$cs" ] || die "Storage:Provider is Postgres but ConnectionStrings:Bellhop isn't set (README → Storage)."
-    PG_HOST="$(cs_get "$cs" host)"; PG_PORT="$(cs_get "$cs" port)"; PG_PORT="${PG_PORT:-5432}"
-    PG_DB="$(cs_get "$cs" database)"; PG_USER="$(cs_get "$cs" username)"; PG_PASSWORD="$(cs_get "$cs" password)"
+# Sets PG_HOST PG_PORT PG_DB PG_USER PG_PASSWORD from the ConnectionStrings:Bellhop user-secret.
+detect_database() {
+  local cs; cs="$(secret_get 'ConnectionStrings:Bellhop')"
+  if [ -z "$cs" ]; then
+    die "ConnectionStrings:Bellhop isn't set. Configure Postgres first (README → Database):
+    Postgres.app (port 5432): create the bellhop role and database, then set the user-secret.
+    Docker (port 5433):       dotnet user-secrets set ConnectionStrings:Bellhop \\
+      \"Host=localhost;Port=5433;Database=bellhop;Username=bellhop;Password=local-dev-only-postgres-password\" --project $API_PROJECT"
   fi
+  PG_HOST="$(cs_get "$cs" host)"; PG_HOST="${PG_HOST:-localhost}"
+  PG_PORT="$(cs_get "$cs" port)"; PG_PORT="${PG_PORT:-5432}"
+  PG_DB="$(cs_get "$cs" database)"; PG_USER="$(cs_get "$cs" username)"; PG_PASSWORD="$(cs_get "$cs" password)"
 }
 
-start_storage() {
-  step "Preparing storage"
-  detect_storage
-  if [ "$STORAGE" != "Postgres" ]; then
-    ok "JSON file storage ($API_PROJECT/data/items.json)"
-    return
-  fi
+start_database() {
+  step "Preparing Postgres"
+  detect_database
 
   if [ "$PG_PORT" = "5433" ]; then
     docker compose --profile postgres up -d --wait postgres >/dev/null 2>&1 || die "Couldn't start the Postgres container (docker compose logs postgres)."
     ok "Postgres container ready on localhost:5433"
-  elif ! (exec 3<>"/dev/tcp/${PG_HOST:-localhost}/$PG_PORT") 2>/dev/null; then
+  elif ! (exec 3<>"/dev/tcp/$PG_HOST/$PG_PORT") 2>/dev/null; then
     die "Nothing is listening on ${PG_HOST}:${PG_PORT}. Start Postgres (e.g. open Postgres.app) and retry."
   else
     ok "Postgres reachable on ${PG_HOST}:${PG_PORT} (database: $PG_DB)"
@@ -138,7 +137,7 @@ start_api() {
   ok "API running at $API_URL (pid $(cat "$PID_FILE"), log: make logs)"
 }
 
-run_psql() { # run_psql [psql args] < file   (uses PG_* from detect_storage)
+run_psql() { # run_psql [psql args] < file   (uses PG_* from detect_database)
   if [ "$PG_PORT" = "5433" ]; then
     docker compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$PG_DB" "$@"
   else
@@ -151,11 +150,7 @@ run_psql() { # run_psql [psql args] < file   (uses PG_* from detect_storage)
 
 seed() {
   step "Seeding data"
-  detect_storage
-  if [ "$STORAGE" != "Postgres" ]; then
-    ok "Skipped (seed data is for Postgres; current storage: JSON file)"
-    return
-  fi
+  detect_database
   local rc=0
   run_psql <db/seed/dev-items.sql || rc=$?
   if [ "$rc" -eq 127 ]; then
@@ -187,13 +182,12 @@ JSON
 }
 
 summary() {
-  detect_storage
   cat <<TXT
 
 ${G}${B}✔ Bellhop is running${N}
 
   API        $API_URL
-  Storage    $STORAGE
+  Database   ${PG_HOST}:${PG_PORT}/${PG_DB}
   Keycloak   $KEYCLOAK_URL  (admin console: admin / admin)
 
 ${B}Postman — first time only:${N}
@@ -215,12 +209,16 @@ token() {
 status() {
   local pid; pid="$(api_pid)"
   if [ -n "$pid" ]; then ok "API running (pid $pid) at $API_URL"; else warn "API not running"; fi
-  detect_storage; ok "Storage: $STORAGE"
+  if [ -n "$(secret_get 'ConnectionStrings:Bellhop')" ]; then
+    detect_database; ok "Database: ${PG_HOST}:${PG_PORT}/${PG_DB}"
+  else
+    warn "Database not configured (ConnectionStrings:Bellhop user-secret is missing)"
+  fi
   docker compose ps --format '    {{.Service}}: {{.State}} ({{.Status}})' 2>/dev/null || warn "Docker not running"
 }
 
 case "${1:-}" in
-  up)      check_prereqs; ensure_api_key; start_keycloak; start_storage; start_api; seed; write_postman_env; summary ;;
+  up)      check_prereqs; ensure_api_key; start_database; start_keycloak; start_api; seed; write_postman_env; summary ;;
   restart) start_api ;;
   down)    step "Stopping"; stop_api; ok "API stopped"; docker compose --profile postgres stop >/dev/null 2>&1 || true; ok "Docker services stopped (data kept)" ;;
   status)  status ;;
@@ -228,6 +226,6 @@ case "${1:-}" in
   seed)    seed ;;
   token)   token ;;
   test)    check_prereqs; dotnet test ;;
-  clean)   "$0" down; rm -rf "$RUN_DIR" "$API_PROJECT/data"; ok "Removed .run/ and $API_PROJECT/data/ (Postgres data untouched)" ;;
+  clean)   "$0" down; rm -rf "$RUN_DIR"; ok "Removed .run/ (Postgres data untouched)" ;;
   *)       die "Usage: $0 {up|down|restart|status|logs|seed|token|test|clean}" ;;
 esac
