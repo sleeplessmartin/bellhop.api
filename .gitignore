@@ -22,3 +22,6 @@ data/
 secrets.json
 
 .DS_Store
+
+# Local run state (API pid/log, generated Postman environment with the API key)
+.run/

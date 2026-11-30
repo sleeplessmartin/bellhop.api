@@ -27,9 +27,48 @@ Dependencies: `Api → Application ← Infrastructure`, and `Api → Infrastruct
 - Optional: a local PostgreSQL 17 such as [Postgres.app](https://postgresapp.com). Without one, use the
   Postgres container from `docker-compose.yml`.
 
+## Quick start
+
+```sh
+make up
+```
+
+That one command:
+1. Checks .NET 11 and Docker, and starts Docker Desktop if it isn't running.
+2. Generates an API key in user-secrets if you don't have one.
+3. Starts Keycloak and waits until it's ready.
+4. Prepares storage: JSON file by default. If you've opted into Postgres (see [Storage](#storage)),
+   it checks that Postgres is reachable, or starts the Docker Postgres on port 5433.
+5. Builds the API and starts it in the background on http://localhost:5080.
+6. Seeds Postgres with sample items (skipped for JSON storage).
+7. Writes `.run/bellhop-local.postman_environment.json` containing your API key. This file is gitignored.
+
+**Postman, first time only:** import `postman/bellhop.postman_collection.json` and
+`.run/bellhop-local.postman_environment.json`, then select the **Bellhop Local** environment. Open
+**1. Create item (201)** and click **Send**. The collection fetches access tokens from Keycloak
+automatically, and each request has tests that check the expected status.
+
+After that, each time you only need `make up` and then **Send**.
+
+| Command | What it does |
+|---|---|
+| `make up` | Set up and start everything (safe to re-run; restarts the API with your latest code) |
+| `make down` | Stop the API and Docker services (data is kept) |
+| `make restart` | Rebuild and restart the API only |
+| `make status` | Show what's running |
+| `make logs` | Follow the API log (`.run/api.log`) |
+| `make seed` | Re-apply the Postgres seed data |
+| `make token` | Print a writer access token for curl: `curl -H "Authorization: Bearer $(make -s token)" …` |
+| `make test` | Run all tests |
+| `make clean` | `down`, then delete `.run/` and local JSON data (Postgres data untouched) |
+
+The logic lives in `scripts/dev.sh`, which works with macOS's default bash 3.2.
+
+The sections below explain each piece, and how to do everything by hand.
+
 ## Setup
 
-1. **Set a local API key.** user-secrets stores it outside the repo, in `~/.microsoft/usersecrets/bellhop-api-local-dev/`:
+1. **Set a local API key.** (`make up` does this for you.) user-secrets stores it outside the repo, in `~/.microsoft/usersecrets/bellhop-api-local-dev/`:
    ```sh
    dotnet user-secrets set ApiKey:Key "$(openssl rand -base64 32)" --project src/Api
    dotnet user-secrets list --project src/Api        # copy the value for your requests
@@ -288,7 +327,16 @@ Tokens expire after 5 minutes; rerun step 3 if you start getting 401s.
 
 ### Using Postman
 
-On a collection, open **Authorization** and choose **OAuth 2.0**, then:
+The quickest way is the ready-made collection (see [Quick start](#quick-start)):
+
+- **Requests:** `postman/bellhop.postman_collection.json` covers every case: 201, 400, three 401s,
+  403, and the health check.
+- **Tokens:** a collection-level pre-request script gets and caches the writer and reader tokens from
+  Keycloak.
+- **API key:** comes from the environment file `make up` generates. The committed collection never
+  contains it.
+
+To set up OAuth by hand instead, open a collection's **Authorization** and choose **OAuth 2.0**, then:
 
 - Grant Type: **Client Credentials**
 - Access Token URL: `http://localhost:8080/realms/bellhop/protocol/openid-connect/token`

@@ -5,6 +5,9 @@ covered in README.md; this file holds the rules and pitfalls that aren't obvious
 
 ## Commands
 
+- Everything for local dev: `make up` / `make down` (logic in `scripts/dev.sh`; `make` lists targets).
+  Keep `scripts/dev.sh` compatible with bash 3.2 (macOS default): no associative arrays or `${var,,}`.
+  Background processes must `exec` with all stdio redirected so `$!` is the real PID and no pipe stays open.
 - Build: `dotnet build` (warnings are errors)
 - Test: `dotnet test`. Docker must be running: the Postgres tests use Testcontainers (`postgres:17-alpine`).
   No Keycloak needed.
